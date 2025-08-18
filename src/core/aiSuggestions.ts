@@ -22,13 +22,12 @@ export class AISuggestionProvider {
 }
 
     public async provideSuggestions(document: vscode.TextDocument, range: vscode.Range): Promise<vscode.CodeAction[]> {
+        console.log('AI Provider Status:', this.openai ? 'Using OpenAI' : 'Using Mock Suggestions');
         const text = document.getText(range);
-        const suggestions = this.openai 
-            ? await this.generateAccessibilitySuggestions(text)
-            : this.getMockSuggestions(text);
-        
+        // Force mock suggestions for testing
+        const suggestions = this.getMockSuggestions(text);
         return suggestions.map(suggestion => this.createCodeAction(suggestion, document, range));
-    }
+    }   
 
     private async generateAccessibilitySuggestions(code: string): Promise<Suggestion[]> {
         if (!this.openai) {
@@ -41,7 +40,7 @@ export class AISuggestionProvider {
             const prompt = this.createFocusedPrompt(truncatedCode, checkType);
             
             const completion = await this.openai.chat.completions.create({
-                model: "gpt-4",
+                model: "gpt-5-nano",
                 messages: [
                     {
                         role: "system",

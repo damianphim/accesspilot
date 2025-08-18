@@ -1,31 +1,61 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Accessibility Test Page</title>
+    <title>AccessPilot Test Page</title>
     <style>
-        /* Low contrast text */
+        /* Color contrast issues */
         .low-contrast {
-            color: #999;
-            background-color: #777;
+            color: #777;
+            background-color: #666;
+        }
+
+        /* Missing focus styles */
+        .no-focus:focus {
+            outline: none;
+        }
+
+        /* Problematic font sizes */
+        .small-text {
+            font-size: 8px;
         }
     </style>
 </head>
 <body>
-    <!-- Missing alt text -->
-    <img src="logo.png" alt="[Add meaningful description]">
+    <!-- Missing lang attribute on HTML -->
+     
+    <!-- Image accessibility issues -->
+    <img src="logo.png">
+    <img src="banner.jpg" alt="">
+    <img src="decorative.png" role="presentation">
 
-    <!-- Empty button without label -->
-    <button>Add descriptive text</button>
+    <!-- Button accessibility issues -->
+    <button></button>
+    <button onclick="alert('clicked')">
+        <img src="icon.png">
+    </button>
+    <div role="button">Not a real button</div>
 
-    <!-- Click handler without keyboard support -->
-    <div onclick="alert('clicked')">Click me</div>
-
-    <!-- Form without labels -->
+    <!-- Form accessibility issues -->
     <form>
         <input type="text" placeholder="Enter name">
         <input type="email" placeholder="Enter email">
+        <input type="checkbox">Accept terms
+        <select>
+            <option>Select an option</option>
+        </select>
         <input type="submit">
     </form>
+
+    <!-- Heading hierarchy issues -->
+    <h1>Main Title</h1>
+    <h3>Skipped H2 Level</h3>
+    <h6>Skipped Multiple Levels</h6>
+
+    <!-- ARIA and role issues -->
+    <div role="navigation">
+        <span role="menuitem">Home</span>
+        <span role="menuitem">About</span>
+    </div>
 
     <!-- Non-semantic structure -->
     <div class="header">
@@ -35,13 +65,75 @@
         </div>
     </div>
 
-    <!-- Missing heading hierarchy -->
-    <h1>Main Title</h1>
-    <h3>Skipped H2 Level</h3>
+    <!-- List structure issues -->
+    <li>Orphaned list item</li>
+    <ul>
+        <div>Not a list item</div>
+    </ul>
 
-    <!-- Missing language attribute in HTML -->
-    <div>
-        <p>Bonjour le monde!</p>
+    <!-- Table accessibility issues -->
+    <table>
+        <tr>
+            <td>Header 1</td>
+            <td>Header 2</td>
+        </tr>
+        <tr>
+            <td>Data 1</td>
+            <td>Data 2</td>
+        </tr>
+    </table>
+
+    <!-- Link accessibility issues -->
+    <a href="#">Click here</a>
+    <a href="#" onclick="return false;">
+        <img src="icon.png">
+    </a>
+    <a>Missing href</a>
+
+    <!-- Interactive element issues -->
+    <div tabindex="0" onclick="alert('clicked')">
+        Keyboard trap
     </div>
+
+    <!-- Color and contrast -->
+    <p class="low-contrast">
+        This text has insufficient contrast
+    </p>
+
+    <!-- Focus management -->
+    <button class="no-focus">Can't see focus</button>
+
+    <!-- Font size accessibility -->
+    <p class="small-text">This text is too small to read</p>
+
+    <!-- Landmark issues -->
+    <div>
+        <p>Content outside landmarks</p>
+        <main>
+            <main>Nested landmark</main>
+        </main>
+    </div>
+
+    <!-- Dynamic content issues -->
+    <div aria-live="polite">
+        <div role="alert">Missing aria-atomic</div>
+    </div>
+
+    <!-- Language issues -->
+    <p>English text</p>
+    <p>Bonjour le monde!</p>
+
+    <!-- Timing issues -->
+    <div class="timeout-message">
+        Session will timeout in <span>60</span> seconds
+    </div>
+
+    <script>
+        // JavaScript that might cause accessibility issues
+        document.querySelector('button').addEventListener('click', (e) => {
+            e.preventDefault();
+            // Missing keyboard handler
+        });
+    </script>
 </body>
 </html>

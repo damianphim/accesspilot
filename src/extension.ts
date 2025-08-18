@@ -7,6 +7,7 @@ import { AccessibilityUI } from './ui/accessibility';
 import { ConfigManager } from './utils/config';
 
 export function activate(context: vscode.ExtensionContext) {
+    console.log('AccessPilot extension is now active!');
     // Initialize core services first
     SecretsManager.initialize(context);
     
@@ -110,6 +111,21 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Register all disposables
     context.subscriptions.push(linter, aiProvider, hintsProvider, ui);
+    
+    vscode.workspace.onDidOpenTextDocument(async document => {
+        if (isEnabledForDocument(document)) {
+            console.log('Checking document:', document.uri.toString());
+            const editor = vscode.window.activeTextEditor;
+            if (editor && editor.document === document) {
+                const range = new vscode.Range(
+                    document.positionAt(0),
+                    document.positionAt(document.getText().length)
+                );
+                const suggestions = await aiProvider.provideSuggestions(document, range);
+                console.log('Found suggestions:', suggestions.length);
+            }
+        }
+    });
 }
 
 function isEnabledForDocument(document: vscode.TextDocument): boolean {

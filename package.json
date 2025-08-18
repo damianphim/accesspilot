@@ -68,6 +68,11 @@
     },
     "commands": [
       {
+        "command": "accesspilot.checkAccessibility",
+        "title": "Check Accessibility",
+        "category": "AccessPilot"
+      },
+      {
         "command": "accesspilot.setApiKey",
         "title": "Set OpenAI API Key",
         "category": "AccessPilot"

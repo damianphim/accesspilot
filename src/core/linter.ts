@@ -39,9 +39,111 @@ export class AccessibilityLinter {
         const issues: LintIssue[] = [];
 
         if (languageId === 'html' || languageId.includes('react')) {
+            // Check HTML lang attribute
+            if (text.includes('<html') && !text.includes('lang=')) {
+                issues.push({
+                    line: this.getLineNumber(text, text.indexOf('<html')),
+                    column: this.getColumnNumber(text, text.indexOf('<html')),
+                    length: '<html'.length,
+                    message: 'HTML element must have a lang attribute',
+                    severity: 'error',
+                    code: 'a11y-html-lang'
+                });
+            }
+
+            // Form controls without labels
+            const inputRegex = /<input[^>]+>/g;
+            let match;
+            while ((match = inputRegex.exec(text)) !== null) {
+                if (!text.includes(`<label for=`) && !match[0].includes('aria-label')) {
+                    issues.push({
+                        line: this.getLineNumber(text, match.index),
+                        column: this.getColumnNumber(text, match.index),
+                        length: match[0].length,
+                        message: 'Form controls must have associated labels',
+                        severity: 'error',
+                        code: 'a11y-form-label'
+                    });
+                }
+            }
+
+            // Heading hierarchy
+            const headings: number[] = [];
+            const headingRegex = /<h([1-6])[^>]*>/g;
+            while ((match = headingRegex.exec(text)) !== null) {
+                const level = parseInt(match[1]);
+                if (headings.length > 0 && level - headings[headings.length - 1] > 1) {
+                    issues.push({
+                        line: this.getLineNumber(text, match.index),
+                        column: this.getColumnNumber(text, match.index),
+                        length: match[0].length,
+                        message: `Heading levels should not be skipped (h${headings[headings.length - 1]} to h${level})`,
+                        severity: 'warning',
+                        code: 'a11y-heading-order'
+                    });
+                }
+                headings.push(level);
+            }
+
+            // Non-semantic HTML
+            const divClassRegex = /<div class="(header|nav|footer|main)"[^>]*>/g;
+            while ((match = divClassRegex.exec(text)) !== null) {
+                issues.push({
+                    line: this.getLineNumber(text, match.index),
+                    column: this.getColumnNumber(text, match.index),
+                    length: match[0].length,
+                    message: `Use semantic <${match[1]}> element instead of div with class`,
+                    severity: 'warning',
+                    code: 'a11y-semantic-element'
+                });
+            }
+
+            // List structure
+            const liRegex = /<li[^>]*>/g;
+            while ((match = liRegex.exec(text)) !== null) {
+                const beforeLi = text.substring(0, match.index);
+                if (!beforeLi.includes('<ul') && !beforeLi.includes('<ol')) {
+                    issues.push({
+                        line: this.getLineNumber(text, match.index),
+                        column: this.getColumnNumber(text, match.index),
+                        length: match[0].length,
+                        message: 'List items must be contained within <ul> or <ol>',
+                        severity: 'error',
+                        code: 'a11y-list-structure'
+                    });
+                }
+            }
+
+            // Table headers
+            if (text.includes('<table') && !text.includes('<th')) {
+                const tableIndex = text.indexOf('<table');
+                issues.push({
+                    line: this.getLineNumber(text, tableIndex),
+                    column: this.getColumnNumber(text, tableIndex),
+                    length: '<table'.length,
+                    message: 'Tables must have header cells',
+                    severity: 'error',
+                    code: 'a11y-table-headers'
+                });
+            }
+
+            // Empty or non-descriptive links
+            const linkRegex = /<a[^>]*>([^<]*)<\/a>/g;
+            while ((match = linkRegex.exec(text)) !== null) {
+                if (match[1].trim() === 'Click here' || match[1].trim() === '') {
+                    issues.push({
+                        line: this.getLineNumber(text, match.index),
+                        column: this.getColumnNumber(text, match.index),
+                        length: match[0].length,
+                        message: 'Links must have descriptive text',
+                        severity: 'error',
+                        code: 'a11y-link-text'
+                    });
+                }
+            }
+
             // Check for missing alt attributes on images
             const imgRegex = /<img[^>]+>/g;
-            let match;
             while ((match = imgRegex.exec(text)) !== null) {
                 if (!match[0].includes('alt=')) {
                     issues.push({
@@ -55,7 +157,7 @@ export class AccessibilityLinter {
                 }
             }
 
-            // Check for buttons without accessible names
+            // Check for empty buttons
             const buttonRegex = /<button[^>]*>(.*?)<\/button>/g;
             while ((match = buttonRegex.exec(text)) !== null) {
                 if (!match[1].trim() && !match[0].includes('aria-label')) {
