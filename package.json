@@ -2,10 +2,10 @@
   "name": "accesspilot",
   "displayName": "AccessPilot",
   "description": "Real-time accessibility co-pilot for VS Code",
-  "version": "0.0.1",
-  "publisher": "your-publisher-name",
+  "version": "0.1.0",
+  "publisher": "damianphim",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.90.0"
   },
   "categories": [
     "Linters",
@@ -14,10 +14,8 @@
   ],
   "activationEvents": [
     "onLanguage:html",
-    "onLanguage:typescript",
-    "onLanguage:javascript",
-    "onLanguage:typescriptreact",
-    "onLanguage:javascriptreact"
+    "onLanguage:javascriptreact",
+    "onLanguage:typescriptreact"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -27,7 +25,8 @@
         "accesspilot.useAI": {
           "type": "boolean",
           "default": false,
-          "description": "Enable AI-powered suggestions using OpenAI"
+          "description": "Enable AI-powered suggestions using OpenAI",
+          "scope": "application"
         },
         "accesspilot.inlineHints": {
           "type": "boolean",
@@ -37,18 +36,15 @@
         "accesspilot.hintStyle": {
           "type": "string",
           "default": "light",
-          "enum": ["light", "dark"],
-          "description": "Style of inline hints (light or dark)"
+          "enum": [
+            "light",
+            "dark"
+          ],
+          "description": "Choose light or dark inline hint text."
         },
         "accesspilot.severityLevels": {
           "type": "object",
-          "default": {
-            "missingAlt": "error",
-            "headingOrder": "warning",
-            "ariaLabels": "warning",
-            "colorContrast": "warning",
-            "semanticStructure": "info"
-          },
+          "default": {},
           "description": "Customize severity levels for different accessibility rules"
         },
         "accesspilot.ignoredRules": {
@@ -63,6 +59,16 @@
           "type": "boolean",
           "default": true,
           "description": "Run accessibility checks when saving documents"
+        },
+        "accesspilot.wcagLevel": {
+          "type": "string",
+          "enum": [
+            "A",
+            "AA",
+            "AAA"
+          ],
+          "default": "AA",
+          "description": "Cumulative WCAG target for axe rules."
         }
       }
     },
@@ -91,6 +97,11 @@
         "command": "accesspilot.reportFalsePositive",
         "title": "Report False Positive",
         "category": "AccessPilot"
+      },
+      {
+        "command": "accesspilot.auditCurrentFile",
+        "title": "Audit Current File",
+        "category": "AccessPilot"
       }
     ],
     "keybindings": [
@@ -113,29 +124,33 @@
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && npm run lint && node esbuild.js --production",
-    "compile-tests": "tsc -p . --outDir out",
-    "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
-    "lint": "eslint src",
-    "test": "vscode-test"
+    "lint": "eslint \"src/**/*.{ts,tsx}\"",
+    "test": "node tests/audit.test.cjs && node tests/ui.test.cjs",
+    "vsix": "vsce package --no-dependencies",
+    "pretest": "npm run package"
   },
   "devDependencies": {
-    "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
-    "@types/vscode": "^1.75.0",
+    "@types/vscode": "1.90.0",
     "@typescript-eslint/eslint-plugin": "^8.39.0",
     "@typescript-eslint/parser": "^8.39.0",
-    "@vscode/test-cli": "^0.0.11",
-    "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.25.8",
     "eslint": "^9.32.0",
-    "node-fetch": "^3.3.2",
     "npm-run-all": "^4.1.5",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "@types/jsdom": "21",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "@vscode/vsce": "3"
   },
   "dependencies": {
-    "@types/node-fetch": "^2.6.13",
-    "openai": "^5.12.2"
-  }
+    "axe-core": "4",
+    "jsdom": "24",
+    "react": "19",
+    "react-dom": "19",
+    "@babel/parser": "7"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/damianphim/accesspilot"
 }
