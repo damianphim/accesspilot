@@ -2,43 +2,8 @@ import { JSDOM } from 'jsdom';
 import axe from 'axe-core';
 import { parse } from '@babel/parser';
 
-export type Severity = 'error' | 'warning' | 'info';
-export interface Settings {
-    wcagLevel: 'A' | 'AA' | 'AAA';
-    ignoredRules: string[];
-    severityLevels: Record<string, Severity>;
-}
-export interface Issue {
-    start: number;
-    end: number;
-    code: string;
-    message: string;
-    detail: string;
-    severity: Severity;
-    help: string;
-    criteria: string[];
-}
-
-const categories: Record<string, string> = {
-    'image-alt': 'missingAlt',
-    'heading-order': 'headingOrder',
-    'color-contrast': 'colorContrast',
-    'color-contrast-enhanced': 'colorContrast',
-    label: 'ariaLabels',
-    'button-name': 'ariaLabels',
-    'link-name': 'ariaLabels',
-    'select-name': 'ariaLabels',
-    'semantic-element': 'semanticStructure',
-};
-const legacy: Record<string, string> = {
-    'a11y-semantic-element': 'semantic-element',
-    'a11y-img-alt': 'image-alt',
-    'a11y-form-label': 'label',
-    'a11y-html-lang': 'html-has-lang',
-    'a11y-table-headers': 'table-headers',
-    'a11y-link-text': 'link-name',
-    'a11y-list-structure': 'listitem',
-};
+import { rulePreferences, ruleTags, type Settings, type Issue, type Severity } from './rules';
+export type { Settings, Issue, Severity } from './rules';
 
 // Preserve UTF-16 offsets while isolating markup from imports, strings and comments.
 function jsxMarkup(text: string, language: string) {
@@ -47,6 +12,9 @@ function jsxMarkup(text: string, language: string) {
         plugins: language === 'typescriptreact' ? ['jsx', 'typescript'] : ['jsx'],
     });
     const output = text.replace(/[^\r\n]/g, ' ').split('');
+    const uncertain = new Set<number>();
+    const components = new Set<number>();
+    const omitted = new Set<number>();
     const closings = new Map<number, string>();
     function visit(node: any, inside = false) {
         if (!node || typeof node !== 'object') {
@@ -58,24 +26,70 @@ function jsxMarkup(text: string, language: string) {
             }
             inside = true;
         }
-        if (inside && node.type === 'JSXOpeningElement' && node.selfClosing) {
+        if (inside && node.type === 'JSXOpeningElement') {
             const name = text.slice(node.name.start, node.name.end);
-            if (!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(name)) {
-                output[node.end - 2] = ' ';
-                closings.set(node.end - 1, '</' + name + '>');
+            const component = /^[A-Z]/.test(name) || name.includes('.');
+            if (component) {
+                components.add(node.start);
+                // Avoid treating <Button> as the native HTML button.
+                output[node.name.start] = 'x';
+                if (node.name.end - node.name.start > 1) {
+                    output[node.name.start + 1] = '-';
+                }
             }
+            for (const attr of node.attributes) {
+                if (attr.type === 'JSXAttribute' && attr.value?.type === 'JSXExpressionContainer') {
+                    const expr = attr.value.expression;
+                    // React drops null and undefined attributes; retaining them as empty
+                    // strings would incorrectly mark alt={null} as decorative.
+                    if (
+                        expr.type === 'NullLiteral' ||
+                        (expr.type === 'Identifier' && expr.name === 'undefined')
+                    ) {
+                        omitted.add(attr.start);
+                        output.fill(' ', attr.start, attr.end);
+                    }
+                }
+                if (attr.type === 'JSXSpreadAttribute') {
+                    uncertain.add(node.start);
+                    output.fill(' ', attr.start, attr.end);
+                }
+            }
+            if (
+                node.selfClosing &&
+                (component ||
+                    !/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(name))
+            ) {
+                output[node.end - 2] = ' ';
+                const tag = output.slice(node.name.start, node.name.end).join('');
+                closings.set(node.end - 1, '</' + tag + '>');
+            }
+        }
+        if (
+            inside &&
+            node.type === 'JSXClosingElement' &&
+            /^[A-Z]|\./.test(text.slice(node.name.start, node.name.end))
+        ) {
+            output[node.name.start] = 'x';
+            if (node.name.end - node.name.start > 1) {
+                output[node.name.start + 1] = '-';
+            }
+        }
+        if (node.type === 'JSXAttribute' && omitted.has(node.start)) {
+            return;
         }
         if (inside && node.type === 'JSXExpressionContainer') {
             const value = node.expression;
-            const replacement =
-                value.type === 'JSXEmptyExpression'
-                    ? ''
-                    : value.type === 'StringLiteral'
-                      ? JSON.stringify(value.value)
-                      : '"x"';
-            for (let i = node.start; i < node.end; i++) {
-                output[i] = replacement[i - node.start] || ' ';
-            }
+            const replacement = ['JSXEmptyExpression', 'NullLiteral', 'BooleanLiteral'].includes(value.type)
+                ? ''
+                : value.type === 'StringLiteral'
+                  ? '"' +
+                    value.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') +
+                    '"'
+                  : '"x"';
+            output.fill(' ', node.start, node.end);
+            output[node.start] = replacement;
+            // Conditional branches can contain tags even when the condition is unknown.
             inside = false;
         }
         if (node.type === 'JSXIdentifier' && node.name === 'htmlFor') {
@@ -99,16 +113,16 @@ function jsxMarkup(text: string, language: string) {
             offsets.push(i);
         }
     }
-    return { html: output.join(''), offsets };
+    return { html: output.join(''), offsets, uncertain, components };
 }
 
 export async function audit(text: string, language: string, settings: Settings) {
-    const { html, offsets } =
+    const { html, offsets, uncertain, components } =
         language === 'html' ? { html: text, offsets: undefined } : jsxMarkup(text, language);
     const dom = new JSDOM(html, { includeNodeLocations: true, pretendToBeVisual: true });
     const doc = dom.window.document;
     const issues: Issue[] = [];
-    const ignored = new Set(settings.ignoredRules.map((id) => legacy[id] || id.replace(/^a11y-/, '')));
+    const { ignored, severityFor } = rulePreferences(settings);
     function add(
         element: Element,
         code: string,
@@ -122,37 +136,40 @@ export async function audit(text: string, language: string, settings: Settings) 
             startTag?: { startOffset: number; endOffset: number };
         } | null;
         const tag = location?.startTag;
+        if (!tag || ignored.has(code)) {
+            return;
+        }
+        const start = offsets ? offsets[tag.startOffset] : tag.startOffset;
+        if (components?.has(start)) {
+            return;
+        }
         if (
-            !tag ||
-            ignored.has(code) ||
-            (code === 'link-text' && settings.ignoredRules.includes('a11y-link-text'))
+            uncertain?.has(start) &&
+            [
+                'image-alt',
+                'button-name',
+                'label',
+                'select-name',
+                'link-name',
+                'input-image-alt',
+                'aria-input-field-name',
+            ].includes(code)
         ) {
             return;
         }
-        const levels = settings.severityLevels;
-        const override = levels[code] ?? levels[categories[code]];
-        if (['error', 'warning', 'info'].includes(override)) {
-            severity = override;
-        }
         issues.push({
-            start: offsets ? offsets[tag.startOffset] : tag.startOffset,
+            start,
             end: offsets ? offsets[tag.endOffset - 1] + 1 : tag.endOffset,
             code,
             message,
             detail,
-            severity,
+            severity: severityFor(code, severity),
             help,
             criteria,
         });
     }
     try {
-        const tags = ['wcag2a', 'wcag21a', 'wcag22a', 'best-practice'];
-        if (settings.wcagLevel !== 'A') {
-            tags.push('wcag2aa', 'wcag21aa', 'wcag22aa');
-        }
-        if (settings.wcagLevel === 'AAA') {
-            tags.push('wcag2aaa', 'wcag21aaa', 'wcag22aaa');
-        }
+        const tags = ruleTags(settings.wcagLevel);
         const result = await axe.run(doc.documentElement, {
             runOnly: { type: 'tag', values: tags },
             elementRef: true,

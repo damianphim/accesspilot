@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Issue } from '../core/linter';
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const api = acquireVsCodeApi();
-type Finding = Issue & { line: number; column: number; snippet: string };
+type Finding = Issue & { line: number; column: number; snippet: string; selector?: string };
 interface State {
     file: string;
     issues: Finding[];
     status: string;
+    rendered?: boolean;
     revision: number;
 }
 
@@ -44,26 +45,45 @@ const criteria: Record<string, string> = {
     '4.1.2': 'name-role-value',
 };
 
-function Report({ file, issues, status, revision }: State) {
+function Report({ file, issues, status, revision, rendered }: State) {
     const [query, search] = useState('');
     const [level, filter] = useState('');
+    const heading = useRef<HTMLHeadingElement>(null);
+    const list = useRef<HTMLDivElement>(null);
+    const restore = useRef(false);
+    useLayoutEffect(() => {
+        function trackFocus() {
+            restore.current = !!list.current?.contains(document.activeElement);
+        }
+        document.addEventListener('focusin', trackFocus);
+        return () => document.removeEventListener('focusin', trackFocus);
+    }, []);
+    useLayoutEffect(() => {
+        if (restore.current && document.activeElement === document.body) {
+            heading.current?.focus();
+        }
+    }, [revision]);
     const matches = issues.filter(
         (i) =>
             (!level || i.severity === level) &&
-            [i.message, i.code, i.snippet, ...i.criteria]
+            [i.message, i.code, i.snippet, i.selector, i.detail, ...i.criteria]
                 .join(' ')
                 .toLowerCase()
                 .includes(query.toLowerCase()),
     );
     return (
         <>
-            <header>AccessPilot</header>
-            <h1>{file}</h1>
-            <div role="status">
+            <header>AccessPilot · {rendered ? 'Rendered page' : 'Source file'}</header>
+            <h1 ref={heading} tabIndex={-1}>
+                {file}
+            </h1>
+            <div role="status" aria-live="polite" aria-atomic="true">
                 {status ||
                     (issues.length
-                        ? `${matches.length} of ${issues.length} findings`
-                        : 'No issues detected by static checks.')}
+                        ? `${matches.length} of ${issues.length} findings${query ? ' matching ' + query : ''}`
+                        : rendered
+                          ? 'No violations detected in the rendered page.'
+                          : 'No issues detected by static checks.')}
             </div>
             <nav aria-label="Filters">
                 <input
@@ -79,70 +99,105 @@ function Report({ file, issues, status, revision }: State) {
                     <option value="warning">Warnings</option>
                     <option value="info">Info</option>
                 </select>
+                {(query || level) && (
+                    <button
+                        onClick={() => {
+                            search('');
+                            filter('');
+                            document.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+                        }}
+                    >
+                        Clear filters
+                    </button>
+                )}
             </nav>
-            {['error', 'warning', 'info'].map((severity) => {
-                const group = matches.filter((i) => i.severity === severity);
-                return (
-                    group.length > 0 && (
-                        <section key={severity}>
-                            <h2>
-                                {severity} · {group.length}
-                            </h2>
-                            {Array.from(new Set(group.map((i) => i.code))).map((code) => {
-                                const nodes = group.filter((i) => i.code === code);
-                                const rule = nodes[0];
-                                return (
-                                    <details key={code}>
-                                        <summary>
-                                            {rule.message} ({nodes.length})
-                                        </summary>
-                                        <p>
-                                            <a href={rule.help}>{code}</a>{' '}
-                                            {rule.criteria.map((tag) => {
-                                                const criterion = tag.slice(4).split('');
-                                                const id = [
-                                                    criterion[0],
-                                                    criterion[1],
-                                                    criterion.slice(2).join(''),
-                                                ].join('.');
+            <div ref={list}>
+                {['error', 'warning', 'info'].map((severity) => {
+                    const group = matches.filter((i) => i.severity === severity);
+                    return (
+                        group.length > 0 && (
+                            <section key={severity}>
+                                <h2>
+                                    {severity} · {group.length}
+                                </h2>
+                                {Array.from(new Set(group.map((i) => i.code))).map((code) => {
+                                    const nodes = group.filter((i) => i.code === code);
+                                    const rule = nodes[0];
+                                    return (
+                                        <details key={code}>
+                                            <summary>
+                                                {rule.message} ({nodes.length})
+                                            </summary>
+                                            <p>
+                                                <a href={rule.help}>{code}</a>{' '}
+                                                {rule.criteria.map((tag) => {
+                                                    const criterion = tag.slice(4).split('');
+                                                    const id = [
+                                                        criterion[0],
+                                                        criterion[1],
+                                                        criterion.slice(2).join(''),
+                                                    ].join('.');
+                                                    return (
+                                                        <a
+                                                            key={tag}
+                                                            href={
+                                                                'https://www.w3.org/TR/WCAG22/#' +
+                                                                criteria[id]
+                                                            }
+                                                        >
+                                                            {' '}
+                                                            WCAG {id}
+                                                        </a>
+                                                    );
+                                                })}
+                                            </p>
+                                            {nodes.map((issue) => {
+                                                const index = issues.indexOf(issue);
+                                                const send = (command: string) =>
+                                                    api.postMessage({ command, index, revision });
                                                 return (
-                                                    <a
-                                                        key={tag}
-                                                        href={'https://www.w3.org/TR/WCAG22/#' + criteria[id]}
-                                                    >
-                                                        {' '}
-                                                        WCAG {id}
-                                                    </a>
+                                                    <article key={index}>
+                                                        {issue.selector && (
+                                                            <p>
+                                                                Selector <code>{issue.selector}</code>
+                                                            </p>
+                                                        )}
+                                                        <code>{issue.snippet}</code>
+                                                        <pre>{issue.detail}</pre>
+                                                        {!rendered && (
+                                                            <nav
+                                                                aria-label={
+                                                                    'Finding actions on line ' + issue.line
+                                                                }
+                                                            >
+                                                                <button onClick={() => send('jump')}>
+                                                                    Line {issue.line}:{issue.column}
+                                                                </button>
+                                                                <button
+                                                                    aria-label={`Quick fix for ${code} at line ${issue.line}, column ${issue.column}`}
+                                                                    onClick={() => send('fix')}
+                                                                >
+                                                                    Quick fix
+                                                                </button>
+                                                                <button
+                                                                    aria-label={'Ignore rule ' + code}
+                                                                    onClick={() => send('ignore')}
+                                                                >
+                                                                    Ignore rule
+                                                                </button>
+                                                            </nav>
+                                                        )}
+                                                    </article>
                                                 );
                                             })}
-                                        </p>
-                                        {nodes.map((issue) => {
-                                            const index = issues.indexOf(issue);
-                                            const send = (command: string) =>
-                                                api.postMessage({ command, index, revision });
-                                            return (
-                                                <article key={index}>
-                                                    <code>{issue.snippet}</code>
-                                                    <pre>{issue.detail}</pre>
-                                                    <nav aria-label="Finding actions">
-                                                        <button onClick={() => send('jump')}>
-                                                            Line {issue.line}:{issue.column}
-                                                        </button>
-                                                        <button onClick={() => send('fix')}>Quick fix</button>
-                                                        <button onClick={() => send('ignore')}>
-                                                            Ignore rule
-                                                        </button>
-                                                    </nav>
-                                                </article>
-                                            );
-                                        })}
-                                    </details>
-                                );
-                            })}
-                        </section>
-                    )
-                );
-            })}
+                                        </details>
+                                    );
+                                })}
+                            </section>
+                        )
+                    );
+                })}
+            </div>
         </>
     );
 }

@@ -72,15 +72,90 @@ export function activate(context: v.ExtensionContext) {
         v.window.visibleTextEditors.filter((e) => e.document === doc).forEach(decorate);
     }
 
-    function scan(doc: v.TextDocument, manual = false) {
-        reset(doc);
-        report.update(doc, [], 'Auditing…');
-        const options = config(doc);
+    function auditSettings(options: v.WorkspaceConfiguration) {
         const settings: Settings = {
             wcagLevel: options.get('wcagLevel', 'AA'),
             ignoredRules: options.get('ignoredRules', []),
             severityLevels: options.get('severityLevels', {}),
         };
+        return settings;
+    }
+
+    const live = new Report(context.extensionUri, () => {});
+    let activeBrowser: AbortController | undefined;
+    async function rendered() {
+        if (!v.workspace.isTrusted) {
+            return v.window.showWarningMessage('Trust this workspace before running a browser audit.');
+        }
+        const { inspectPage, localPage } = require(
+            join(context.extensionPath, 'dist', 'core', 'browser.js'),
+        ) as typeof import('./core/browser');
+        const input = await v.window.showInputBox({
+            title: 'Audit rendered page',
+            prompt: 'Open a local URL in a fresh Chrome profile. Page scripts run and may load external resources.',
+            placeHolder: 'http://localhost:3000/',
+            validateInput(value) {
+                try {
+                    localPage(value);
+                } catch {
+                    return 'Enter a localhost or loopback HTTP(S) URL.';
+                }
+            },
+        });
+        if (!input) {
+            return;
+        }
+        activeBrowser?.abort();
+        const controller = (activeBrowser = new AbortController());
+        const options = v.workspace.getConfiguration('accesspilot', v.window.activeTextEditor?.document.uri);
+        try {
+            const issues = await v.window.withProgress(
+                {
+                    location: v.ProgressLocation.Notification,
+                    title: 'AccessPilot · Auditing rendered page',
+                    cancellable: true,
+                },
+                async (_, token) => {
+                    const listener = token.onCancellationRequested(() => controller.abort());
+                    const timeout = setTimeout(() => controller.abort(), 45000);
+                    try {
+                        return await inspectPage(
+                            input,
+                            options.get('browserPath', ''),
+                            auditSettings(options),
+                            controller.signal,
+                        );
+                    } finally {
+                        clearTimeout(timeout);
+                        listener.dispose();
+                    }
+                },
+            );
+            if (!controller.signal.aborted) {
+                live.showRendered(localPage(input).origin + localPage(input).pathname, issues);
+            }
+        } catch (error) {
+            if (activeBrowser === controller) {
+                void v.window.showErrorMessage(
+                    controller.signal.aborted
+                        ? 'Browser audit stopped.'
+                        : 'AccessPilot: ' +
+                              String(error) +
+                              ' Check accesspilot.browserPath and the local server.',
+                );
+            }
+        } finally {
+            if (activeBrowser === controller) {
+                activeBrowser = undefined;
+            }
+        }
+    }
+
+    function scan(doc: v.TextDocument, manual = false) {
+        reset(doc);
+        report.update(doc, [], 'Auditing…');
+        const options = config(doc);
+        const settings = auditSettings(options);
         const worker = new Worker(join(context.extensionPath, 'dist', 'worker.js'));
         running.set(doc, worker);
         const timeout = setTimeout(() => finish({ error: 'Audit timed out.' }), 30000);
@@ -305,6 +380,7 @@ export function activate(context: v.ExtensionContext) {
     context.subscriptions.push(
         {
             dispose: () => {
+                activeBrowser?.abort();
                 timers.forEach((timer) => clearTimeout(timer));
                 running.forEach((worker) => {
                     void worker.terminate();
@@ -315,6 +391,8 @@ export function activate(context: v.ExtensionContext) {
         diagnostics,
         hints,
         report,
+        live,
+        register('auditRenderedPage', rendered),
         register('auditCurrentFile', () => audit(true)),
         register('checkAccessibility', () => audit(false)),
         register('showAccessibilityReport', () => audit(true)),

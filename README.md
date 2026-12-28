@@ -11,6 +11,18 @@ AccessPilot checks HTML, JSX and TSX for accessibility issues inside desktop VS 
 
 **Check Accessibility** updates Problems. **Show Accessibility Report** opens the side panel for the current file. **Report False Positive** offers to ignore a rule across the workspace (or user settings with no workspace open). Remove its ID from `accesspilot.ignoredRules` to restore it.
 
+## Audit a running app
+
+Start your development server, then run **AccessPilot: Audit Rendered Page** in a trusted workspace. Enter the address of your local app, such as `http://localhost:3000/settings`. Chrome must be installed on the extension host. Set `accesspilot.browserPath` in user settings to an absolute Chrome or Chromium executable path if detection fails.
+
+AccessPilot opens a fresh headless browser profile at 1280 × 900. It runs page scripts, waits briefly for network activity to settle, then checks the rendered DOM with axe-core. The page can load external resources. The starting URL must use localhost, 127.0.0.1 or [::1], and top-level redirects to other origins are blocked. The audit closes the browser when finished or canceled.
+
+The report shows DOM selectors and HTML snippets. Use these to locate the responsible component in your project. Search by selector or filter by severity. The rendered report is a snapshot. Run the command again after changes. Your regular browser's login state and interactions are separate.
+
+## Report keyboard access
+
+Tab through the search field and severity filter to a rule. Press Enter or Space to expand it. Tab to the guidance links, then to the line number and quick fix in source reports. The report announces result counts and returns focus to the heading when an update removes the focused action. Clear filters restores all findings and focuses search.
+
 ## Optional AI suggestions
 
 Enable `accesspilot.useAI` in user settings and run **AccessPilot: Set OpenAI API Key**. The extension stores the key in VS Code SecretStorage. Submit an empty value to remove it. In a trusted workspace, choose **Ask OpenAI** from a quick fix. Review the opening tag before sending it and review the suggested replacement before applying it. Requests include the tag (up to 4,000 characters), language, rule ID and rule description. API usage may incur charges. Scanning works offline.
@@ -27,9 +39,11 @@ Enable `accesspilot.useAI` in user settings and run **AccessPilot: Set OpenAI AP
 | `accesspilot.severityLevels` | `{}` | Override by rule ID or category, e.g. `{"image-alt":"warning","headingOrder":"info"}`. Values are `error`, `warning`, or `info`. |
 | `accesspilot.useAI` | `false` | Enable on-demand OpenAI suggestions. |
 
-## Coverage
+## Source audit coverage
 
-The audit uses jsdom with page scripts and external resource loading disabled. JSX analysis approximates expressions and component output. Incomplete JSX can produce a parse error until the next edit. Findings point to source tags. Supplemental checks flag possible semantic landmarks, vague links, missing table headers and estimated contrast for explicit opaque color pairs. Check rendered pages in a browser for layout, loaded styles, dynamic content, keyboard interaction and assistive technology behavior. A clean report alone cannot establish WCAG conformance.
+The audit uses jsdom with page scripts and external resource loading disabled. JSX analysis includes native tags in conditional branches. Custom components and unknown spread props can supply names at runtime, so the scanner skips uncertain name checks. Run a rendered audit to check the resulting DOM. Incomplete JSX can produce a parse error until the next edit. Findings point to source tags. Supplemental checks flag possible semantic landmarks, vague links, missing table headers and estimated contrast for explicit opaque color pairs. Check rendered pages in a browser for layout, loaded styles, dynamic content, keyboard interaction and assistive technology behavior. A clean report alone cannot establish WCAG conformance.
+
+AI edits require one opening tag with the same element name, original behavior and unchanged expressions. Only literal accessibility attributes can be added or revised. If validation fails, use the guidance to edit the code manually.
 
 ## Development
 
@@ -39,6 +53,9 @@ Use Node.js 22.14+ and npm. Run `npm ci`, then open the project in VS Code and p
 - `npm run watch` rebuilds during development.
 - `npm run vsix` builds an installable extension.
 - To run the editor integration test, use a separate VS Code instance with `code --user-data-dir=/tmp/accesspilot-test --extensionDevelopmentPath="$PWD" --extensionTestsPath="$PWD/tests/host.cjs"` after building.
+
+- `npm run test:browser` checks scripted markup, CSS contrast, keyboard actions and the Chromium accessibility tree. Set `ACCESSPILOT_CHROME` to a Chromium executable to override Chrome detection. The extension host test also exercises the rendered command if this variable is set.
+- `npm run test:openai` makes one paid request using `OPENAI_API_KEY` and a synthetic image tag. The regular suite uses simulated responses and a virtual screen reader.
 
 ## License
 

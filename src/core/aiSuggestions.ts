@@ -36,5 +36,75 @@ export async function suggest(key: string, issue: Issue, tag: string, language: 
     if (typeof reason !== 'string' || typeof replacement !== 'string') {
         throw new Error('OpenAI returned an invalid suggestion.');
     }
+    if (replacement.trim()) {
+        let valid = false;
+        try {
+            valid = validateTag(tag, replacement.trim());
+        } catch {
+            /* Offer guidance only. */
+        }
+        if (!valid) {
+            return {
+                reason: reason + ' Review this guidance manually. The proposed edit could not be verified.',
+                replacement: '',
+            };
+        }
+    }
     return { reason, replacement: replacement.trim() };
+}
+
+// Only offer an edit when it preserves the element, existing behavior and JSX expressions.
+export function validateTag(before: string, after: string) {
+    const { parseExpression } = require('@babel/parser') as typeof import('@babel/parser');
+    function read(tag: string) {
+        const selfClosing = /\/>$/.test(tag);
+        const source = selfClosing ? tag : tag.slice(0, -1) + '/>';
+        const node = parseExpression(source, { plugins: ['jsx', 'typescript'] });
+        if (
+            !tag.endsWith('>') ||
+            node.type !== 'JSXElement' ||
+            node.closingElement ||
+            node.start !== 0 ||
+            node.end !== source.length
+        ) {
+            throw new Error('Expected one opening tag.');
+        }
+        const opening = node.openingElement;
+        return {
+            selfClosing,
+            name: source.slice(opening.name.start!, opening.name.end!),
+            attributes: opening.attributes.map((attr) => ({
+                raw: source.slice(attr.start!, attr.end!),
+                name: attr.type === 'JSXAttribute' ? source.slice(attr.name.start!, attr.name.end!) : '',
+                literal: attr.type === 'JSXAttribute' && attr.value?.type === 'StringLiteral',
+            })),
+        };
+    }
+    const original = read(before);
+    const proposed = read(after);
+    const remaining = [...original.attributes];
+    const seen = new Set<string>();
+    if (original.name !== proposed.name || original.selfClosing !== proposed.selfClosing) {
+        return false;
+    }
+    for (const attr of proposed.attributes) {
+        if (attr.name && seen.has(attr.name.toLowerCase())) {
+            return false;
+        }
+        seen.add(attr.name.toLowerCase());
+        if (remaining[0]?.raw === attr.raw) {
+            remaining.shift();
+            continue;
+        }
+        if (
+            !attr.literal ||
+            !/^(alt|lang|role|title|scope|for|htmlFor|tabindex|tabIndex|aria-[a-z-]+)$/.test(attr.name)
+        ) {
+            return false;
+        }
+        if (remaining[0]?.name === attr.name && remaining[0].literal) {
+            remaining.shift();
+        }
+    }
+    return !remaining.length;
 }

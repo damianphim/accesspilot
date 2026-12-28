@@ -77,3 +77,37 @@ test('valid page has no violations', async (t) => {
         [],
     );
 });
+
+test('nested JSX branches keep native findings and skip unknown component and spread props', async (t) => {
+    const source = `const Card = () => <Panel>
+      <Button /><Img /><UI.Icon />
+      <img {...props} /><button {...actions} />
+      {ok ? <img src="a" /> : <button />}
+      {ready && <input type="text" />}
+      <button>{null}</button>
+    </Panel>`;
+    const issues = await audit(t, source, {}, 'javascriptreact');
+    assert.deepEqual(
+        issues
+            .filter((i) => ['image-alt', 'button-name', 'label'].includes(i.code))
+            .map((i) => source.slice(i.start, i.end)),
+        ['<img src="a" />', '<button />', '<input type="text" />', '<button>'],
+    );
+});
+
+test('null props are absent, decorative alt is kept, and attribute strings cannot create tags', async (t) => {
+    const source = `const view = <div>
+        <img alt={null} />
+        <img alt={undefined} />
+        <img alt={''} />
+        <img alt={'a "word" <button>'} />
+        <button aria-label={null}/>
+    </div>`;
+    const issues = await audit(t, source, {}, 'typescriptreact');
+    assert.deepEqual(
+        issues
+            .filter((i) => ['image-alt', 'button-name'].includes(i.code))
+            .map((i) => source.slice(i.start, i.end)),
+        ['<img alt={null} />', '<img alt={undefined} />', '<button aria-label={null}/>'],
+    );
+});

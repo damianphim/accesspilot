@@ -1,5 +1,12 @@
 # AccessPilot changelog
 
+## 0.2.0
+
+- Audit local development pages in Chrome and inspect rendered elements by selector.
+- Check nested JSX expressions, component wrappers, spreads and null attributes.
+- Announce filtered results and restore keyboard focus when a finding disappears.
+- Verify proposed opening-tag edits before offering to apply them.
+
 ## 0.1.0
 
 - Audit HTML and static JSX/TSX markup with axe-core in a background worker.

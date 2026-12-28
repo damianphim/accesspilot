@@ -2,7 +2,7 @@
   "name": "accesspilot",
   "displayName": "AccessPilot",
   "description": "Real-time accessibility co-pilot for VS Code",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "damianphim",
   "engines": {
     "vscode": "^1.90.0"
@@ -69,6 +69,12 @@
           ],
           "default": "AA",
           "description": "Cumulative WCAG target for axe rules."
+        },
+        "accesspilot.browserPath": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "description": "Absolute Chrome or Chromium executable path on the extension host. Leave blank for installed Chrome."
         }
       }
     },
@@ -102,6 +108,11 @@
         "command": "accesspilot.auditCurrentFile",
         "title": "Audit Current File",
         "category": "AccessPilot"
+      },
+      {
+        "command": "accesspilot.auditRenderedPage",
+        "title": "Audit Rendered Page",
+        "category": "AccessPilot"
       }
     ],
     "keybindings": [
@@ -128,28 +139,33 @@
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "test": "node tests/audit.test.cjs && node tests/ui.test.cjs",
     "vsix": "vsce package --no-dependencies",
-    "pretest": "npm run package"
+    "pretest": "npm run package",
+    "test:browser": "node tests/browser.cjs",
+    "test:openai": "node tests/openai.cjs",
+    "pretest:browser": "npm run package"
   },
   "devDependencies": {
+    "@guidepup/virtual-screen-reader": "^0.36.0",
+    "@types/jsdom": "21",
     "@types/node": "22.x",
+    "@types/react": "19",
+    "@types/react-dom": "19",
     "@types/vscode": "1.90.0",
     "@typescript-eslint/eslint-plugin": "^8.39.0",
     "@typescript-eslint/parser": "^8.39.0",
+    "@vscode/vsce": "3",
     "esbuild": "^0.25.8",
     "eslint": "^9.32.0",
     "npm-run-all": "^4.1.5",
-    "typescript": "^5.9.2",
-    "@types/jsdom": "21",
-    "@types/react": "19",
-    "@types/react-dom": "19",
-    "@vscode/vsce": "3"
+    "typescript": "^5.9.2"
   },
   "dependencies": {
+    "@babel/parser": "7",
     "axe-core": "4",
     "jsdom": "24",
+    "puppeteer-core": "^24.43.1",
     "react": "19",
-    "react-dom": "19",
-    "@babel/parser": "7"
+    "react-dom": "19"
   },
   "license": "MIT",
   "repository": "https://github.com/damianphim/accesspilot"
