@@ -60,7 +60,7 @@ async function build(entryPoints, platform, external) {
     }
 }
 Promise.all([
-    build(['src/extension.ts', 'src/worker.ts'], 'node', ['vscode']),
+    build(['src/extension.ts', 'src/worker.ts', 'src/core/browser.ts'], 'node', ['vscode']),
     build(['src/ui/report.tsx'], 'browser', []),
 ]).then(writeNotices).catch(error => {
     console.error(error);

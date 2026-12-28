@@ -5,7 +5,7 @@ import type { Issue } from '../core/linter';
 export class Report {
     private panel?: vscode.WebviewPanel;
     private revision = 0;
-    private state?: { file: string; issues: Issue[]; revision: number; status: string };
+    private state?: { file: string; issues: unknown[]; rendered?: boolean; revision: number; status: string };
     document?: vscode.TextDocument;
 
     constructor(
@@ -13,8 +13,18 @@ export class Report {
         private action: (command: string, index: number) => void,
     ) {}
 
+    showRendered(file: string, issues: Awaited<ReturnType<typeof import('../core/browser').inspectPage>>) {
+        this.state = { file, issues, rendered: true, status: '', revision: ++this.revision };
+        this.open();
+        void this.panel?.webview.postMessage(this.state);
+    }
+
     show(document: vscode.TextDocument) {
         this.document = document;
+        this.open();
+    }
+
+    private open() {
         if (this.panel) {
             this.panel.reveal(vscode.ViewColumn.Beside, true);
             return;
@@ -22,7 +32,7 @@ export class Report {
         const dist = vscode.Uri.joinPath(this.root, 'dist');
         const panel = (this.panel = vscode.window.createWebviewPanel(
             'accesspilot',
-            'Accessibility Report',
+            this.state?.rendered ? 'Rendered Accessibility Report' : 'Accessibility Report',
             { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
             { enableScripts: true, localResourceRoots: [dist] },
         ));
